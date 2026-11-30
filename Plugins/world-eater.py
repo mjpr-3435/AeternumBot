@@ -231,7 +231,6 @@ class plugin(BasePlugin):
             target_y=target_y,
             loaded_pct=loaded_pct,
             hint=hint,
-            critical=critical,
         )
 
         channel_id = cfg.world_eater.channel_id
@@ -309,7 +308,6 @@ class plugin(BasePlugin):
         target_y: Any,
         loaded_pct: Any,
         hint: str,
-        critical: bool,
     ) -> None:
         if not self.server.is_running():
             return
@@ -344,5 +342,3 @@ class plugin(BasePlugin):
         parts.append({'text': border, 'color': accent, 'bold': True})
 
         self.server.execute(f'tellraw @a {json.dumps(parts, ensure_ascii=False)}')
-        if critical:
-            self.server.execute('execute as @a at @s run playsound minecraft:block.note_block.pling master @s ~ ~ ~ 1 0.8')
