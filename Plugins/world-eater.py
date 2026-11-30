@@ -171,12 +171,6 @@ class plugin(BasePlugin):
 
     async def _dispatch_event(self, evt: dict[str, Any]) -> None:
         cfg = get_ae_config(self.process.client)
-        channel_id = cfg.world_eater.channel_id
-        if channel_id <= 0:
-            return
-        channel = self.process.client.get_channel(channel_id)
-        if not isinstance(channel, discord.TextChannel):
-            return
 
         event_type = str(evt.get('event', 'info'))
         zone_id = str(evt.get('id', 'global'))
@@ -224,9 +218,32 @@ class plugin(BasePlugin):
         dim_key = dimension.removeprefix('minecraft:')
         dim_label = dim_labels.get(dim_key, dim_key)
 
+        title = titles.get(event_type, f'Evento World Eater ({event_type}) — {zone_name}')
+        description = descriptions.get(event_type, '')
+        critical = event_type in ('stalled', 'low_y', 'unloaded')
+
+        self._notify_minecraft_chat(
+            event_type=event_type,
+            title=title,
+            description=description,
+            dim_label=dim_label,
+            tnt_y=tnt_y,
+            target_y=target_y,
+            loaded_pct=loaded_pct,
+            hint=hint,
+            critical=critical,
+        )
+
+        channel_id = cfg.world_eater.channel_id
+        if channel_id <= 0:
+            return
+        channel = self.process.client.get_channel(channel_id)
+        if not isinstance(channel, discord.TextChannel):
+            return
+
         embed = discord.Embed(
-            title=titles.get(event_type, f'Evento World Eater ({event_type}) — {zone_name}'),
-            description=descriptions.get(event_type, ''),
+            title=title,
+            description=description,
             color=colors.get(event_type, 0xE0A95B),
             timestamp=discord.utils.utcnow(),
         )
@@ -258,7 +275,6 @@ class plugin(BasePlugin):
             icon_url=cfg.thumbnail or None,
         )
 
-        critical = event_type in ('stalled', 'low_y', 'unloaded')
         mention_text = ''
         if critical:
             ping_ids = self.store.subscribers(zone_id, 'ping')
@@ -281,3 +297,52 @@ class plugin(BasePlugin):
                         await user.send(embed=embed)
                     except discord.Forbidden:
                         pass
+
+    def _notify_minecraft_chat(
+        self,
+        *,
+        event_type: str,
+        title: str,
+        description: str,
+        dim_label: str,
+        tnt_y: Any,
+        target_y: Any,
+        loaded_pct: Any,
+        hint: str,
+        critical: bool,
+    ) -> None:
+        if not self.server.is_running():
+            return
+        mc_colors = {
+            'started': 'aqua',
+            'active': 'green',
+            'stalled': 'red',
+            'low_y': 'gold',
+            'resumed': 'green',
+            'unloaded': 'gray',
+            'stopped': 'dark_gray',
+        }
+        accent = mc_colors.get(event_type, 'gold')
+        tnt_str = f'Y = {tnt_y}' if tnt_y is not None else 'Sin detonaciones'
+        border = '========================================'
+
+        parts: list[dict[str, Any]] = [
+            {'text': f'\n{border}\n', 'color': accent, 'bold': True},
+            {'text': '[WORLD EATER] ', 'color': accent, 'bold': True},
+            {'text': f'{title}\n', 'color': 'white', 'bold': True},
+        ]
+        if description:
+            parts.append({'text': f'{description.replace("`", "")}\n', 'color': 'gray'})
+        parts.append(
+            {
+                'text': f'Dim: {dim_label}  |  TNT: {tnt_str}  |  Obj: Y <= {target_y}  |  Chunks: {loaded_pct}%\n',
+                'color': 'yellow',
+            }
+        )
+        if hint:
+            parts.append({'text': f'Posible bloqueador: {hint}\n', 'color': 'red', 'bold': True})
+        parts.append({'text': border, 'color': accent, 'bold': True})
+
+        self.server.execute(f'tellraw @a {json.dumps(parts, ensure_ascii=False)}')
+        if critical:
+            self.server.execute('execute as @a at @s run playsound minecraft:block.note_block.pling master @s ~ ~ ~ 1 0.8')
