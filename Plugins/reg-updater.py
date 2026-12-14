@@ -8,7 +8,7 @@ from pathlib import Path
 from Classes.AeServer import AeServer
 from Classes.config import get_ae_servers
 from dismanager.classes import BasePlugin, ManagedProcess
-from Utils.rcon import rcon_execute
+from Utils.rcon import RconError, rcon_execute
 
 _DIMS = ('overworld', 'the_nether', 'the_end')
 _MAX_SELECTED_REGIONS = 2500  # 50x50 regiones (~25.6k x 25.6k bloques)
@@ -211,9 +211,10 @@ class plugin(BasePlugin):
 
     def _source_region_folder(self, dim: str, *, for_removal: bool) -> Path | None:
         if for_removal:
-            if self.server.name == 'PMP':
-                return self.process.path / 'server' / _PAPER_WORLDS.get(dim, 'world') / 'region'
-            base = self.process.path / 'server' / 'world'
+            if self.server.name.casefold() == 'pmp':
+                base = self.process.path / 'server' / _PAPER_WORLDS.get(dim, 'world')
+            else:
+                base = self.process.path / 'server' / 'world'
         else:
             smp_process = self.process.client.find_process('SMP')
             if smp_process is None:
@@ -244,6 +245,7 @@ class plugin(BasePlugin):
 
         smp_server = get_ae_servers(self.process.client).get('smp')
         if smp_server is None:
+            self.server.send_response(player, '✖ No se encontró el servidor SMP.')
             return
 
         self.action_confirmed = True
@@ -256,7 +258,13 @@ class plugin(BasePlugin):
             if smp_server.is_running() and smp_server.rcon_port is not None:
                 smp_saved_off = True
                 await rcon_execute('127.0.0.1', smp_server.rcon_port, smp_server.rcon_password, 'save-off')
-                await rcon_execute('127.0.0.1', smp_server.rcon_port, smp_server.rcon_password, 'save-all flush')
+                await rcon_execute(
+                    '127.0.0.1',
+                    smp_server.rcon_port,
+                    smp_server.rcon_password,
+                    'save-all flush',
+                    timeout=30.0,
+                )
 
             self.process.stop()
             while self.process.is_running():
@@ -285,14 +293,17 @@ class plugin(BasePlugin):
 
             self.process.start()
         finally:
-            if smp_saved_off and smp_server.is_running() and smp_server.rcon_port is not None:
-                await rcon_execute('127.0.0.1', smp_server.rcon_port, smp_server.rcon_password, 'save-on')
+            try:
+                if smp_saved_off and smp_server.is_running() and smp_server.rcon_port is not None:
+                    await rcon_execute('127.0.0.1', smp_server.rcon_port, smp_server.rcon_password, 'save-on')
+            except (OSError, TimeoutError, RconError):
+                pass
             self.action_confirmed = False
 
     def _destination_path(self, dim: str, folder: str, reg: str) -> Path:
-        if self.server.name == 'PMP':
+        if self.server.name.casefold() == 'pmp':
             world = _PAPER_WORLDS.get(dim, 'world')
-            return self.process.path / 'server' / world / Path(folder).name / reg
+            return self.process.path / 'server' / world / folder / reg
         return self.process.path / 'server' / 'world' / folder / reg
 
     def _show_list(self, player: str) -> None:
