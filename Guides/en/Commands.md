@@ -99,7 +99,7 @@ Toggles sending chat to the tts bot.
 They include the entire server and are used in SMP. See the \whiteGeneral Backups\reset guide for manual and automatic creation, rotation, restoration and permissions.
 
 \aquaRegional backups\reset
-They save and restore selected areas. See the \whiteRegional Backups\reset guide for selection, creation, restoration, whitelist and differences between SMP and the creative servers.
+They save and restore selected areas. See the \whiteRegional Backups\reset guide for selection, creation, restoration, rollbacks and differences between SMP and the creative servers.
 
 
 \red\boldAdministration\reset

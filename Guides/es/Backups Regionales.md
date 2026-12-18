@@ -25,17 +25,17 @@ Crea <nombre>.zip con la selección. El servidor guarda el mundo antes de compri
 Muestra backups regionales con fecha, autor y regiones incluidas.
 
 \yellow!!rb update <nombre>\reset
-Actualiza las mismas regiones que ya contenía ese backup. El creador puede actualizar el suyo; administración o whitelist puede actualizar cualquiera.
+Actualiza las mismas regiones que ya contenía ese backup. El creador puede actualizar el suyo; administración puede actualizar cualquiera.
 
 —————————————————————————————————
 \red\boldRESTAURAR Y BORRAR\reset
 —————————————————————————————————
 
 \yellow!!rb load-bkp <nombre>\reset y \yellow!!rb confirm\reset
-Preparan y confirman restaurar un backup regional. El servidor avisa, espera 5 segundos, se reinicia y carga los archivos con seguridad.
+Preparan y confirman restaurar un backup regional (o un rollback). El servidor avisa, espera 5 segundos, se reinicia, guarda un rollback automático de las regiones actuales y carga los archivos con seguridad.
 
 \yellow!!rb del-bkp <nombre>\reset
-Borra un backup. El creador puede borrar el suyo; administración o whitelist puede borrar otros.
+Borra un backup. El creador puede borrar el suyo; administración puede borrar otros y rollbacks.
 
 \yellow!!rb load-md\reset
 Lista backups generales disponibles.
@@ -44,27 +44,18 @@ Lista backups generales disponibles.
 Preparan y confirman importar solo las regiones de tu selección desde un backup general.
 
 —————————————————————————————————
-\aqua\boldPERMISOS POR SERVIDOR\reset
+\aqua\boldROLLBACKS Y PERMISOS\reset
 —————————————————————————————————
 
-En \yellowSMP\reset, un usuario normal puede seleccionar regiones, crear backups propios, ver la lista y actualizar o borrar únicamente los que creó. No puede restaurar un backup ni importar regiones desde un backup general.
+Cualquier jugador puede seleccionar regiones, crear backups propios, cargar backups regionales (\yellow!!rb load-bkp\reset + \yellow!!rb confirm\reset) y actualizar o borrar únicamente los backups que creó.
 
-La \yellowwhitelist de reg-bkps\reset concede esas operaciones delicadas sin convertir al jugador en admin: restaurar backups regionales, importar regiones desde backups generales y gestionar backups ajenos. No permite editar la whitelist ni da permisos generales de administración.
+Cada vez que se carga un backup regional, el sistema guarda automáticamente un \yellowrollback\reset previo con el estado actual de esas mismas regiones (\yellow<jugador>-<fecha>.zip\reset) en la carpeta de rollbacks, por si hace falta revertir un error.
 
-Solo administración del SMP gestiona esa whitelist:
+En \yellowSMP\reset, importar regiones desde backups generales (\yellow!!rb load-md\reset y \yellow!!rb confirm-md\reset), gestionar backups ajenos y administrar rollbacks está reservado a administración:
 
-\yellow!!rb wl list\reset
-Muestra los jugadores actualmente autorizados.
+\yellow!!rb rollbacks\reset
+Lista los rollbacks automáticos disponibles para cargarlos con \yellow!!rb load-bkp <nombre>\reset o eliminarlos con \yellow!!rb del-bkp <nombre>\reset.
 
-\yellow!!rb wl add <jugador>\reset
-Añade a ese jugador a la whitelist de reg-bkps.
-
-\yellow!!rb wl remove <jugador>\reset
-Quita a ese jugador de la whitelist.
-
-\yellow!!rb wl clear\reset
-Vacía toda la whitelist. Úsalo solo si realmente quieres revocar el acceso de todos los autorizados.
-
-En \yellowMMP, CMP y PMP\reset no hay backups generales: se usan regionales sí o sí. Allí cualquier jugador puede preparar y confirmar una restauración regional; la whitelist no limita esa restauración. Borrar un backup ajeno sigue reservado a su creador, administración o whitelist.
+En \yellowMMP, CMP y PMP\reset cualquier jugador puede también importar regiones desde backups generales si existen. Borrar o actualizar un backup ajeno sigue reservado a su creador o a administración.
 
 \red\boldRestaurar reemplaza regiones completas. Revisa !!rb list y !!rb bkps antes de confirmar.\reset

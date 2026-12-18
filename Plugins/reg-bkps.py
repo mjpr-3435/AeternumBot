@@ -45,12 +45,13 @@ class plugin(BasePlugin):
     files_to_zip: dict[str, dict[str, list[str]]]
     creating_bkp: bool
     waiting: bool
-    scheduled_backup: dict[str, str]
+    scheduled_backup: dict[str, Path]
     scheduled_backup_md: dict[str, BackupEntry]
     player_positions: dict[str, dict[str, dict[str, tuple[float, float, float] | None]]]
     load_confirmed: bool
     loading_bkp: bool
     reg_bkps_dir: Path
+    rollbacks_dir: Path
 
     def __init__(self, process: ManagedProcess) -> None:
         self.process = process
@@ -66,6 +67,8 @@ class plugin(BasePlugin):
 
         self.reg_bkps_dir = self.process.plugins_dir / 'reg-bkps'
         self.reg_bkps_dir.mkdir(parents=True, exist_ok=True)
+        self.rollbacks_dir = self.reg_bkps_dir / 'rollbacks'
+        self.rollbacks_dir.mkdir(parents=True, exist_ok=True)
 
     async def on_process_log(self, log: str) -> None:
         if 'INFO]:' in log and log.rstrip().endswith('Saved the game') and self.waiting:
@@ -148,6 +151,13 @@ class plugin(BasePlugin):
             self._show_bkps(player)
             return
 
+        if self.server.is_command(message, 'rb rollbacks'):
+            if player not in self.server.admins:
+                self.server.send_response(player, '✖ Comando reservado solo para administradores.')
+                return
+            self._show_rollbacks(player)
+            return
+
         if self.server.is_command(message, 'rb clear'):
             self.files_to_zip[player] = {dim: [] for dim in _DIMS}
             self.player_positions[player] = {dim: {'pos1': None, 'pos2': None} for dim in _DIMS}
@@ -203,27 +213,22 @@ class plugin(BasePlugin):
             await self._update_reg_bkp(player, name)
             return
 
-        if player not in self.server.admins and self.server.name == 'SMP':
-            return
-
-        if self.server.is_command(message, 'rb load-md'):
-            await self._handle_load_md(player, message)
-            return
-
         if self.server.is_command(message, 'rb load-bkp'):
             raw_name = message.removeprefix(f'{self.server.prefix}rb load-bkp').strip()
-            zip_name = raw_name + '.zip'
-            if not self._is_safe_name(raw_name) or zip_name not in zips:
+            resolved = self._resolve_backup_path(raw_name) if self._is_safe_name(raw_name) else None
+            if resolved is None:
                 self.server.send_response(player, '✖ No hay un reg-bkp con ese nombre.')
                 return
 
-            self.scheduled_backup[player] = zip_name
-            target_regions = self._read_zip_regions(self.reg_bkps_dir / zip_name)
-            self._warn_collisions(player, target_regions, exclude_name=zip_name)
+            zip_path, is_rollback = resolved
+            self.scheduled_backup[player] = zip_path
+            target_regions = self._read_zip_regions(zip_path)
+            self._warn_collisions(player, target_regions, exclude_name=None if is_rollback else zip_path.name)
             cmd = f'{self.server.prefix}rb confirm'
+            kind_label = 'del §6rollback ' if is_rollback else 'de '
             tellraw_json = extras(
                 [hover_and_suggest(cmd, color='dark_gray', suggest=cmd, hover=cmd)],
-                text=f'Para confirmar la carga de §d[{zip_name}]§7 utiliza ',
+                text=f'Para confirmar la carga {kind_label}§d[{zip_path.name}]§7 utiliza ',
             )
             self.server.execute(f'tellraw {player} {tellraw_json}')
             return
@@ -244,19 +249,24 @@ class plugin(BasePlugin):
             await self._load_reg_bkp(player)
             return
 
-        if self.server.is_command(message, 'rb confirm-md'):
-            await self._handle_confirm_md(player)
-            return
-
         if self.server.is_command(message, 'rb del-bkp'):
             raw_name = message.removeprefix(f'{self.server.prefix}rb del-bkp').strip()
-            zip_name = raw_name + '.zip'
             if not self._is_safe_name(raw_name):
                 self.server.send_response(player, '✖ Nombre de backup inválido.')
                 return
-            zip_path = self.reg_bkps_dir / zip_name
-            if not zip_path.is_file():
+            resolved = self._resolve_backup_path(raw_name)
+            if resolved is None:
                 self.server.send_response(player, '✖ No hay un reg-bkp con ese nombre.')
+                return
+
+            zip_path, is_rollback = resolved
+            if is_rollback:
+                if player not in self.server.admins:
+                    self.server.send_response(player, '✖ Solo los administradores pueden eliminar rollbacks.')
+                    return
+                zip_path.unlink()
+                self._show_rollbacks(player)
+                self.server.send_response(player, f'✔ Rollback {zip_path.name} eliminado.')
                 return
 
             author = self._read_zip_author(zip_path)
@@ -273,7 +283,18 @@ class plugin(BasePlugin):
 
             zip_path.unlink()
             self._show_bkps(player)
-            self.server.send_response(player, f'✔ reg-bkp {zip_name} eliminado.')
+            self.server.send_response(player, f'✔ reg-bkp {zip_path.name} eliminado.')
+            return
+
+        if player not in self.server.admins and self.server.name == 'SMP':
+            return
+
+        if self.server.is_command(message, 'rb load-md'):
+            await self._handle_load_md(player, message)
+            return
+
+        if self.server.is_command(message, 'rb confirm-md'):
+            await self._handle_confirm_md(player)
             return
 
     def _show_help(self, player: str) -> None:
@@ -287,15 +308,17 @@ class plugin(BasePlugin):
         self.server.show_command(player, 'rb mk-bkp <name>', 'Crea un reg-bkp <name>.zip con las regiones añadidas.')
         self.server.show_command(player, 'rb update <name>', 'Actualiza el reg-bkp <name>.zip reimportando regiones.')
         self.server.show_command(player, 'rb bkps', 'Lista los backups creados.')
+        self.server.show_command(player, 'rb load-bkp <name>', 'Carga el reg-bkp o rollback <name>.zip.')
+        self.server.show_command(player, 'rb del-bkp <name>', 'Elimina el reg-bkp <name>.zip.')
+        self.server.show_command(player, 'rb confirm', 'Confirma la carga del reg-bkp específicado.')
+        if player in self.server.admins:
+            self.server.show_command(player, 'rb rollbacks', 'Lista los rollbacks automáticos (solo admins).')
 
         if player not in self.server.admins and self.server.name == 'SMP':
             return
-        self.server.show_command(player, 'rb load-bkp <name>', 'Carga el reg-bkp <name>.zip.')
         self.server.show_command(player, 'rb load-md', 'Lista los md-bkps disponibles.')
         self.server.show_command(player, 'rb load-md <name>', 'Carga regiones desde el md-bkp <name>.')
-        self.server.show_command(player, 'rb del-bkp <name>', 'Elimina el reg-bkp <name>.zip.')
         self.server.show_command(player, 'rb confirm-md', 'Confirma la carga del md-bkp especificado.')
-        self.server.show_command(player, 'rb confirm', 'Confirma la carga del reg-bkp específicado.')
 
     async def _handle_load_md(self, player: str, message: str) -> None:
         if not self._has_md_bkps():
@@ -371,14 +394,16 @@ class plugin(BasePlugin):
         await self._load_md_partial_bkp(player)
 
     async def _load_reg_bkp(self, player: str) -> None:
-        zip_name = self.scheduled_backup.pop(player)
+        source = self.scheduled_backup.pop(player)
         try:
             self.process.stop()
             while self.process.is_running():
                 await asyncio.sleep(0.1)
 
-            discord_message = await self.process.send_to_console(f'[reg-bkps]: Unpacking reg-bkp {zip_name}...')
-            source = self.reg_bkps_dir / zip_name
+            rollback_path = self._create_rollback(player, source)
+            discord_message = await self.process.send_to_console(
+                f'[reg-bkps]: Rollback {rollback_path.name} created. Unpacking {source.name}...'
+            )
             destination = self.process.path / 'server' / 'world'
 
             with zipfile.ZipFile(source, 'r') as zip_ref:
@@ -387,7 +412,9 @@ class plugin(BasePlugin):
 
             (destination / 'bkp_log.txt').unlink(missing_ok=True)
             if discord_message is not None:
-                await discord_message.edit(content=f'```md\n[reg-bkps]: ✔ Reg-bkp {zip_name} unpacked.```')
+                await discord_message.edit(
+                    content=f'```md\n[reg-bkps]: ✔ Rollback {rollback_path.name} created & {source.name} unpacked.```'
+                )
 
             self.process.start()
         finally:
@@ -490,12 +517,48 @@ class plugin(BasePlugin):
             self.creating_bkp = False
             self.waiting = False
 
+    def _resolve_backup_path(self, raw_name: str) -> tuple[Path, bool] | None:
+        """Resolve a backup name in ``reg_bkps_dir`` first, then ``rollbacks_dir``."""
+        reg_path = self.reg_bkps_dir / f'{raw_name}.zip'
+        if reg_path.is_file():
+            return reg_path, False
+        rollback_path = self.rollbacks_dir / f'{raw_name}.zip'
+        if rollback_path.is_file():
+            return rollback_path, True
+        return None
+
+    def _create_rollback(self, player: str, source: Path) -> Path:
+        """Save a pre-load snapshot of the regions in ``source`` before overwriting them."""
+        regions_by_dim: dict[str, list[str]] = {dim: [] for dim in _DIMS}
+        for dim, reg in sorted(self._read_zip_regions(source)):
+            regions_by_dim[dim].append(reg)
+
+        timestamp = datetime.now().strftime('%Y-%m-%d_%H-%M-%S')
+        destination = self.rollbacks_dir / f'{player}-{timestamp}.zip'
+        self._write_regions_zip(
+            destination,
+            regions_by_dim,
+            author=f'Rollback ({player})',
+            note=f'Rollback previo a cargar: {source.name}',
+        )
+        return destination
+
     def _write_region_zip(self, destination: Path, player: str) -> None:
+        self._write_regions_zip(destination, self.files_to_zip[player], author=player)
+
+    def _write_regions_zip(
+        self,
+        destination: Path,
+        regions_by_dim: dict[str, list[str]],
+        *,
+        author: str,
+        note: str | None = None,
+    ) -> None:
         log_content: list[str] = []
         with zipfile.ZipFile(destination, 'w') as zipf:
             for dim in _DIMS:
                 folders = _dim_folders(dim)
-                for reg in self.files_to_zip[player][dim]:
+                for reg in regions_by_dim[dim]:
                     for folder in folders:
                         file_path = self.process.path / 'server' / 'world' / folder / reg
                         if file_path.is_file():
@@ -503,11 +566,14 @@ class plugin(BasePlugin):
                     log_content.append(f'{dim} : {reg}')
 
             now_str = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-            log_text = (
-                f'Backup realizado por: {player}\n'
-                f'Fecha: {now_str}\n'
-                f'Archivos respaldados:\n' + '\n'.join(log_content)
-            )
+            header_lines = [
+                f'Backup realizado por: {author}',
+                f'Fecha: {now_str}',
+            ]
+            if note:
+                header_lines.append(note)
+            header_lines.append('Archivos respaldados:')
+            log_text = '\n'.join(header_lines + log_content)
             zipf.writestr('bkp_log.txt', log_text)
 
     @staticmethod
@@ -636,15 +702,41 @@ class plugin(BasePlugin):
             self.server.send_response(player, 'Lista vacía.')
 
     def _show_bkps(self, player: str) -> None:
+        self._render_bkp_entries(
+            player,
+            self.reg_bkps_dir,
+            empty_msg='No se han creado backups.',
+            header_msg='Reg-bkps disponibles:',
+            allow_update=True,
+        )
+
+    def _show_rollbacks(self, player: str) -> None:
+        self._render_bkp_entries(
+            player,
+            self.rollbacks_dir,
+            empty_msg='No se han creado rollbacks.',
+            header_msg='Rollbacks disponibles:',
+            allow_update=False,
+        )
+
+    def _render_bkp_entries(
+        self,
+        player: str,
+        directory: Path,
+        *,
+        empty_msg: str,
+        header_msg: str,
+        allow_update: bool,
+    ) -> None:
         zip_entries = sorted(
-            ((path, self._read_zip_datetime(path)) for path in self.reg_bkps_dir.glob('*.zip')),
+            ((path, self._read_zip_datetime(path)) for path in directory.glob('*.zip')),
             key=lambda item: (item[1], item[0].name),
         )
         if not zip_entries:
-            self.server.send_response(player, 'No se han creado backups.')
+            self.server.send_response(player, empty_msg)
             return
 
-        self.server.send_response(player, 'Reg-bkps disponibles:')
+        self.server.send_response(player, header_msg)
         now = datetime.now()
 
         for zip_path, creation_time in zip_entries:
@@ -657,23 +749,28 @@ class plugin(BasePlugin):
                     '[>] ',
                     color='green',
                     suggest=f'{self.server.prefix}rb load-bkp {stem}',
-                    hover='Load reg-bkp',
+                    hover='Load reg-bkp' if allow_update else 'Load rollback',
                 ),
-                hover_and_suggest(
-                    '[⥁] ',
-                    color='aqua',
-                    suggest=f'{self.server.prefix}rb update {stem}',
-                    hover='Update reg-bkp',
-                ),
+            ]
+            if allow_update:
+                components.append(
+                    hover_and_suggest(
+                        '[⥁] ',
+                        color='aqua',
+                        suggest=f'{self.server.prefix}rb update {stem}',
+                        hover='Update reg-bkp',
+                    )
+                )
+            components.extend([
                 hover_and_suggest(
                     '[x] ',
                     color='red',
                     suggest=f'{self.server.prefix}rb del-bkp {stem}',
-                    hover='Del reg-bkp',
+                    hover='Del reg-bkp' if allow_update else 'Del rollback',
                 ),
                 hover('[ℹ] ', color='yellow', hover=log_info),
                 json.dumps({'text': f'{zip_path.name} [{creation_time.strftime("%Y-%m-%d %H:%M:%S")}] [{time_ago}]'}),
-            ]
+            ])
             self.server.execute(f'tellraw {player} {extras(components)}')
 
     @staticmethod

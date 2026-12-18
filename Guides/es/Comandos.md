@@ -99,7 +99,7 @@ Alterna envío de chat al bot de los tts.
 Incluyen el servidor completo y se usan en el SMP. Consulta la guía \whiteBackups Generales\reset para creación manual y automática, rotación, restauración y permisos.
 
 \aquaBackups regionales\reset
-Guardan y restauran zonas seleccionadas. Consulta la guía \whiteBackups Regionales\reset para selección, creación, restauración, whitelist y diferencias entre SMP y los servidores creativos.
+Guardan y restauran zonas seleccionadas. Consulta la guía \whiteBackups Regionales\reset para selección, creación, restauración, rollbacks y diferencias entre SMP y los servidores creativos.
 
 
 \red\boldAdministración\reset
