@@ -6,11 +6,12 @@ import psutil
 from Classes.AeServer import AeServer
 from Classes.config import get_ae_servers
 from dismanager.classes import BasePlugin, ManagedProcess
+from Utils.git_updater import pull_and_reload_addons
 from Utils.minecraft_text import extras, hover
 
 
 class plugin(BasePlugin):
-    """In-game process manager commands (``status``, ``start``, ``stop``, ``restart``, ``plreload``, ``adreload``)."""
+    """In-game process manager commands (``status``, ``start``, ``stop``, ``restart``, ``plreload``, ``adreload``, ``git pull``)."""
 
     process: ManagedProcess
     server: AeServer
@@ -37,6 +38,8 @@ class plugin(BasePlugin):
                 'Recargar los plugins del proceso.',
             )
             self.server.show_command(player, 'adreload', 'Recargar los addons.')
+            if self._is_git_pull_owner(player):
+                self.server.show_command(player, 'git pull', 'Actualiza los addons desde GitHub y los recarga.')
             return
 
         if self.server.is_command(message, 'status'):
@@ -113,6 +116,26 @@ class plugin(BasePlugin):
         if self.server.is_command(message, 'adreload'):
             count = await self.process.client.reload_addons()
             self.server.send_response(player, f'✔ {count} addons recargados.')
+            return
+
+        if self.server.is_command(message, 'git pull'):
+            if not self._is_git_pull_owner(player):
+                return
+            self.server.send_response(player, 'Actualizando addons desde GitHub...')
+            try:
+                result = await pull_and_reload_addons(self.process.client)
+            except Exception as exc:
+                self.server.send_response(player, f'✖ Error al actualizar: {exc}')
+                return
+            self.server.send_response(
+                player,
+                f'✔ {result.remote_ref} ({result.new_sha}) · {result.reloaded} addons recargados. {result.summary_line}',
+            )
+            return
+
+    def _is_git_pull_owner(self, player: str) -> bool:
+        owner = self.server.config.github.owner.strip()
+        return bool(owner) and player.casefold() == owner.casefold()
 
     def _send_status(self, player: str) -> None:
         freq = psutil.cpu_freq()

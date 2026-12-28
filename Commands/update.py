@@ -1,32 +1,15 @@
 from __future__ import annotations
 
-import asyncio
-from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path
 
 import discord
-from Classes.config import AeternumConfigError, load_aeternum_config
 from discord import app_commands
 from discord.ext import commands
 from dismanager.classes import DisManagerClient
 from Utils.discord_helpers import is_admin
+from Utils.git_updater import GitStatus, fetch_git_status, get_configured_branch, pull_and_reload_addons
 
-_ADDONS_ROOT = Path(__file__).resolve().parent.parent
-_CONFIG_PATH = _ADDONS_ROOT / 'config.yml'
 _ACCENT_COLOUR = 0x2F3136
-
-
-@dataclass(frozen=True, slots=True)
-class _GitStatus:
-    branch: str
-    remote_ref: str
-    local_sha: str
-    remote_sha: str
-    author: str
-    date_iso: str
-    message: str
-    pending_commits: int
 
 
 def _format_commit_date(date_iso: str) -> str:
@@ -38,59 +21,6 @@ def _format_commit_date(date_iso: str) -> str:
     except ValueError:
         return f'`{text}`'
     return f'<t:{unix}:f> (<t:{unix}:R>)'
-
-
-async def _run_git(*args: str, timeout: float = 30.0) -> str:
-    proc = await asyncio.create_subprocess_exec(
-        'git',
-        '-C',
-        str(_ADDONS_ROOT),
-        *args,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    try:
-        stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-    except TimeoutError as exc:
-        proc.kill()
-        await proc.wait()
-        raise RuntimeError(f'`git {args[0]}` excedió el tiempo límite ({int(timeout)}s).') from exc
-
-    stdout = stdout_b.decode('utf-8', errors='replace').strip()
-    stderr = stderr_b.decode('utf-8', errors='replace').strip()
-    if proc.returncode != 0:
-        detail = stderr or stdout or f'código {proc.returncode}'
-        raise RuntimeError(f'`git {args[0]}` falló: {detail[:400]}')
-    return stdout
-
-
-async def _fetch_git_status(configured_branch: str) -> _GitStatus:
-    branch = configured_branch.strip()
-    if not branch:
-        branch = await _run_git('rev-parse', '--abbrev-ref', 'HEAD')
-
-    await _run_git('fetch', 'origin', branch, timeout=45.0)
-    remote_ref = f'origin/{branch}'
-    local_sha = await _run_git('rev-parse', '--short', 'HEAD')
-    log_raw = await _run_git('log', '-1', '--format=%h%n%an%n%cI%n%s', remote_ref)
-    lines = log_raw.splitlines()
-    remote_sha = lines[0] if len(lines) > 0 else 'desconocido'
-    author = lines[1] if len(lines) > 1 else 'desconocido'
-    date_iso = lines[2] if len(lines) > 2 else ''
-    message = lines[3] if len(lines) > 3 else '(sin mensaje)'
-    pending_str = await _run_git('rev-list', '--count', f'HEAD..{remote_ref}')
-    pending = int(pending_str) if pending_str.isdigit() else 0
-
-    return _GitStatus(
-        branch=branch,
-        remote_ref=remote_ref,
-        local_sha=local_sha,
-        remote_sha=remote_sha,
-        author=author,
-        date_iso=date_iso,
-        message=message,
-        pending_commits=pending,
-    )
 
 
 class _ApplyUpdateButton(discord.ui.Button['UpdateAddonsView']):
@@ -106,9 +36,7 @@ class _ApplyUpdateButton(discord.ui.Button['UpdateAddonsView']):
         view = self.view
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
-            pull_output = await _run_git('pull', '--ff-only', 'origin', view.status.branch, timeout=60.0)
-            new_sha = await _run_git('rev-parse', '--short', 'HEAD')
-            reloaded = await view.client.reload_addons()
+            result = await pull_and_reload_addons(view.client, branch=view.status.branch)
         except Exception as exc:
             await interaction.followup.send(
                 f'✖ Error al actualizar: {exc}',
@@ -116,10 +44,9 @@ class _ApplyUpdateButton(discord.ui.Button['UpdateAddonsView']):
             )
             return
 
-        summary_line = pull_output.splitlines()[-1] if pull_output else 'Actualizado.'
         await interaction.followup.send(
-            f'✔ `{view.status.remote_ref}` (`{new_sha}`) · **{reloaded}** addon(s) recargado(s).\n'
-            f'> `{summary_line}`',
+            f'✔ `{result.remote_ref}` (`{result.new_sha}`) · **{result.reloaded}** addon(s) recargado(s).\n'
+            f'> `{result.summary_line}`',
             ephemeral=True,
         )
 
@@ -127,7 +54,7 @@ class _ApplyUpdateButton(discord.ui.Button['UpdateAddonsView']):
 class UpdateAddonsView(discord.ui.LayoutView):
     """Confirmation banner showing git status before running ``git pull`` and reloading."""
 
-    def __init__(self, client: DisManagerClient, *, status: _GitStatus) -> None:
+    def __init__(self, client: DisManagerClient, *, status: GitStatus) -> None:
         super().__init__(timeout=180)
         self.client = client
         self.status = status
@@ -178,16 +105,11 @@ class UpdateCommandCog(commands.Cog):
             )
             return
 
-        branch = ''
-        try:
-            cfg = load_aeternum_config(_CONFIG_PATH)
-            branch = cfg.github.branch
-        except AeternumConfigError:
-            pass
+        branch = get_configured_branch()
 
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
-            status = await _fetch_git_status(branch)
+            status = await fetch_git_status(branch)
         except Exception as exc:
             await interaction.followup.send(f'✖ No se pudo consultar git: {exc}', ephemeral=True)
             return

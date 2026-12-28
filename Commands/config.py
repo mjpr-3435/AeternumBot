@@ -331,6 +331,7 @@ class GitHubModal(_BaseConfigModal):
                 'Repo': repo,
                 'Branch': self.branch_input.value.strip(),
                 'Token': self.token_input.value.strip(),
+                'Owner': self.banner_view.cfg.github.owner,
             }
         }
 
