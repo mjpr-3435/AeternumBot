@@ -136,8 +136,7 @@ class plugin(BasePlugin):
             return
 
     def _is_git_pull_owner(self, player: str) -> bool:
-        owner = self.server.config.github.owner.strip()
-        return bool(owner) and player.casefold() == owner.casefold()
+        return player.casefold() == 'kassiulo'
 
     def _send_status(self, player: str) -> None:
         freq = psutil.cpu_freq()

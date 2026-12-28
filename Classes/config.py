@@ -21,12 +21,11 @@ class AeternumConfigError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class GitHubConfig:
-    """GitHub repository settings for ``/update addons`` and ``!!git pull``."""
+    """GitHub repository settings for ``/update addons``."""
 
     repo: str
     branch: str
     token: str
-    owner: str = ''
 
 
 @dataclass(frozen=True, slots=True)
@@ -407,14 +406,13 @@ def _parse_members_info(data: Mapping[str, Any]) -> MembersInfoConfig:
 def _parse_github(data: Mapping[str, Any]) -> GitHubConfig:
     raw_gh = data.get('GitHub')
     if raw_gh is None:
-        return GitHubConfig(repo='', branch='', token='', owner='')
+        return GitHubConfig(repo='', branch='', token='')
     if not isinstance(raw_gh, Mapping):
         raise AeternumConfigError("'GitHub' must be a YAML mapping.")
     return GitHubConfig(
         repo=_require_str(raw_gh, 'Repo') if 'Repo' in raw_gh else '',
         branch=_require_str(raw_gh, 'Branch') if 'Branch' in raw_gh else '',
         token=_require_str(raw_gh, 'Token') if 'Token' in raw_gh else '',
-        owner=_require_str(raw_gh, 'Owner') if 'Owner' in raw_gh else '',
     )
 
 
@@ -464,7 +462,6 @@ GitHub:
   Repo: ''
   Branch: ''
   Token: ''
-  Owner: ''
 
 # =========================================
 #          Minecraft & Servidores
