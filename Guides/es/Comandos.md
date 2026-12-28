@@ -101,6 +101,9 @@ Incluyen el servidor completo y se usan en el SMP. Consulta la guía \whiteBacku
 \aquaBackups regionales\reset
 Guardan y restauran zonas seleccionadas. Consulta la guía \whiteBackups Regionales\reset para selección, creación, restauración, rollbacks y diferencias entre SMP y los servidores creativos.
 
+\aquaBackups de chunks\reset
+Guardan y restauran chunks específicos (\yellow!!cb\reset). Consulta la guía \whiteBackups de Chunks\reset para selección, creación, restauración y rollbacks.
+
 
 \red\boldAdministración\reset
 Algunos comandos de OP, procesos, backups y restauraciones requieren permisos de administrador. Usa !!mdhelp para poder ver todos los comandos a los que tienes acceso.

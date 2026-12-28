@@ -101,6 +101,9 @@ They include the entire server and are used in SMP. See the \whiteGeneral Backup
 \aquaRegional backups\reset
 They save and restore selected areas. See the \whiteRegional Backups\reset guide for selection, creation, restoration, rollbacks and differences between SMP and the creative servers.
 
+\aquaChunk backups\reset
+They save and restore specific chunks (\yellow!!cb\reset). See the \whiteChunk Backups\reset guide for selection, creation, restoration and rollbacks.
+
 
 \red\boldAdministration\reset
 Some OP commands, processes, backups and restorations require administrator permissions. Use !!mdhelp to see all the commands you have access to.
