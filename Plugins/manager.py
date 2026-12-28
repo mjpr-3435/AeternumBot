@@ -23,6 +23,8 @@ class plugin(BasePlugin):
     async def on_mc_player_command(self, player: str, message: str) -> None:
         if self.server.is_command(message, 'mdhelp'):
             self.server.show_command(player, 'pm help', 'Muestra los comandos del processes manager.')
+            if self._is_git_pull_owner(player):
+                self.server.show_command(player, 'git pull', 'Actualiza los addons desde GitHub y los recarga.')
             return
 
         if self.server.is_command(message, 'pm help'):
